@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no">
+<title>Digits</title>
+<style>
+  :root{
+    --bg:#0f1116;
+    --panel:#1b1f28;
+    --panel-hi:#242a36;
+    --seam:#0b0d12;
+    --edge:#323a4a;
+    --amber:#ffb648;
+    --amber-deep:#7a5a25;
+    --selected:#33c17d;
+    --solved:#c48af0;
+    --ink:#eef1f6;
+    --ink-dim:#7c8393;
+    --danger:#ff6f61;
+    --radius:14px;
+    font-size:16px;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0;padding:0;height:100%;
+    background:
+      radial-gradient(ellipse 90% 60% at 50% -10%, #1a1f2b 0%, transparent 60%),
+      var(--bg);
+    color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    overscroll-behavior:none;
+  }
+  .num{ font-family:"JetBrains Mono","SF Mono","Fira Code",ui-monospace,Menlo,Consolas,monospace; font-variant-numeric:tabular-nums; }
+
+  #app{
+    max-width:480px;
+    margin:0 auto;
+    min-height:100%;
+    display:flex;
+    flex-direction:column;
+    padding:0 0 28px;
+  }
+
+  nav.tabs{
+    display:flex; gap:4px; margin:18px 16px 16px; padding:4px;
+    background:var(--seam); border-radius:14px;
+  }
+  nav.tabs button{
+    flex:1; padding:10px 8px; border-radius:10px; border:none;
+    background:transparent; color:var(--ink-dim); font-size:0.85rem; font-weight:700;
+    cursor:pointer; transition:background .18s, color .18s;
+    letter-spacing:0.08em; text-transform:uppercase;
+  }
+  nav.tabs button.active{ background:var(--amber); color:#1a1400; }
+  nav.tabs button:not(.active):hover{ color:var(--ink); }
+
+  main{ flex:1; padding:0 16px; position:relative; }
+  .screen{ display:none; flex-direction:column; align-items:center; gap:14px; animation:fadein .25s ease; }
+  .screen.active{ display:flex; }
+  @keyframes fadein{ from{opacity:0; transform:translateY(6px);} to{opacity:1; transform:translateY(0);} }
+
+  /* ---- target readout (marquee) ---- */
+  .target-wrap{ display:flex; flex-direction:column; align-items:center; gap:8px; margin-top:2px; }
+  .target-label{ font-size:0.68rem; letter-spacing:0.28em; text-transform:uppercase; color:var(--ink-dim); }
+  .target{
+    position:relative;
+    min-width:150px; height:66px; padding:0 22px; border-radius:11px;
+    display:flex; align-items:center; justify-content:center;
+    font-size:1.95rem; font-weight:700; letter-spacing:0.02em;
+    background:linear-gradient(#181c24, #12151b);
+    border:1px solid var(--edge);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,0.03), 0 0 0 0 rgba(255,182,72,0);
+    transition:box-shadow .35s, border-color .35s, color .2s;
+    color:var(--amber);
+  }
+  .target::before{
+    content:''; position:absolute; left:14px; right:14px; top:50%;
+    height:1px; background:var(--seam); transform:translateY(-0.5px);
+  }
+  .target.solved{
+    border-color:var(--solved); color:var(--solved); cursor:pointer;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,0.05), 0 0 28px 2px rgba(196,138,240,0.45);
+    animation:pulse 1.6s ease-in-out infinite;
+  }
+  @keyframes pulse{
+    0%,100%{ box-shadow:inset 0 1px 0 rgba(255,255,255,0.05), 0 0 20px 1px rgba(196,138,240,0.35); }
+    50%{ box-shadow:inset 0 1px 0 rgba(255,255,255,0.05), 0 0 34px 6px rgba(196,138,240,0.65); }
+  }
+
+  /* ---- number flap tiles (practice/daily) ---- */
+  .tile-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:10px; width:100%; max-width:340px; }
+  .tile{
+    position:relative;
+    height:clamp(56px, 17vw, 80px); border-radius:var(--radius); border:1px solid var(--edge);
+    background:linear-gradient(#20242e, #191d25); color:var(--ink);
+    font-size:1.4rem; font-weight:700;
+    display:flex; align-items:center; justify-content:center;
+    cursor:pointer; transition:background .15s, transform .12s, opacity .2s, border-color .15s, color .15s;
+    user-select:none;
+  }
+  .tile::before{
+    content:''; position:absolute; left:10px; right:10px; top:50%;
+    height:1px; background:rgba(0,0,0,0.35); transform:translateY(-0.5px);
+  }
+  .tile:active{ transform:scale(0.95); }
+  .tile.on{ background:var(--selected); border-color:var(--selected); color:#0c1a0d; }
+  .tile.win{ background:var(--solved); border-color:var(--solved); color:#241628; }
+  .tile:disabled{ opacity:0; transform:scale(0.85); pointer-events:none; }
+  .tile.flash{ animation:flip-reveal .5s ease; }
+  @keyframes flip-reveal{
+    0%{ transform:rotateX(0deg); }
+    45%{ transform:rotateX(90deg); filter:brightness(1.5); }
+    55%{ transform:rotateX(90deg); }
+    100%{ transform:rotateX(0deg); }
+  }
+
+  /* ---- operator controls (round, tactile — distinct from display tiles) ---- */
+  .op-row{ display:flex; gap:10px; justify-content:center; }
+  .op-btn{
+    width:42px; height:42px; border-radius:50%; border:1px solid var(--edge);
+    background:radial-gradient(circle at 35% 30%, #2a3040, #171a22);
+    color:var(--ink); font-size:1.05rem; cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+    transition:background .15s, transform .1s, border-color .15s, color .15s;
+    box-shadow:0 2px 0 rgba(0,0,0,0.3);
+  }
+  .op-btn:active{ transform:translateY(1px) scale(0.95); box-shadow:0 1px 0 rgba(0,0,0,0.3); }
+  .op-btn.on{ background:var(--selected); border-color:var(--selected); color:#0c1a0d; }
+
+  /* ---- action buttons ---- */
+  .action-row{ display:flex; gap:10px; width:100%; max-width:340px; }
+  .btn{
+    flex:1; padding:10px 10px; border-radius:11px; border:1px solid var(--edge);
+    background:var(--panel); color:var(--ink); font-size:0.85rem; font-weight:700;
+    cursor:pointer; transition:background .15s, opacity .15s, transform .08s, border-color .15s;
+    letter-spacing:0.02em;
+  }
+  .btn:active{ transform:scale(0.97); }
+  .btn.primary{ background:var(--amber); color:#1a1400; border-color:var(--amber); }
+  .btn:disabled{ opacity:0.32; cursor:default; }
+  .btn:not(:disabled):hover{ filter:brightness(1.15); }
+
+  .log{
+    width:100%; max-width:360px; min-height:6.5em;
+    text-align:center; color:var(--ink-dim); font-size:1.15rem;
+    line-height:1.85; white-space:pre-wrap;
+    padding-top:16px; border-top:1px dashed var(--edge);
+  }
+  .log .win-line{ color:var(--solved); font-weight:700; }
+
+  .meta-line{
+    font-size:0.72rem; color:var(--ink-dim); text-align:center;
+    letter-spacing:0.04em;
+  }
+
+  /* ---- solver screen ---- */
+  .solver-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:10px; width:100%; max-width:340px; }
+  .solver-input{
+    height:clamp(72px, 22vw, 104px); border-radius:var(--radius);
+    background:linear-gradient(#20242e, #191d25); border:1px solid var(--edge);
+    color:var(--ink); font-size:1.5rem; text-align:center; font-weight:700;
+    width:100%; outline:none; transition:border-color .15s, box-shadow .15s;
+  }
+  .solver-input:focus{ border-color:var(--amber); box-shadow:0 0 0 2px rgba(255,182,72,0.18); }
+  .solver-input.error{ border-color:var(--danger); }
+  .target-input-wrap{ display:flex; flex-direction:column; align-items:center; gap:8px; }
+  .target-input{
+    width:180px; height:64px; border-radius:12px;
+    background:linear-gradient(#181c24, #12151b); border:1px solid var(--edge);
+    color:var(--amber); font-size:1.6rem; text-align:center; font-weight:700;
+    outline:none; transition:border-color .15s, box-shadow .15s;
+  }
+  .target-input:focus{ border-color:var(--amber); box-shadow:0 0 0 2px rgba(255,182,72,0.18); }
+  .target-input.error{ border-color:var(--danger); }
+  .target-input::placeholder{ color:var(--ink-dim); }
+
+  .solution-box{
+    width:100%; max-width:360px; min-height:7em;
+    text-align:center; font-size:1.12rem; line-height:1.9; white-space:pre-wrap;
+    padding-top:16px; border-top:1px dashed var(--edge); color:var(--ink-dim);
+  }
+  .solution-box .heading{ color:var(--amber); font-weight:700; }
+
+  footer{ text-align:center; padding:16px 20px 4px; color:var(--ink-dim); font-size:0.72rem; letter-spacing:0.02em; }
+
+  @media (max-width:380px){
+    .target{ min-width:130px; height:60px; font-size:1.7rem; padding:0 18px; }
+    .tile{ font-size:1.2rem; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <nav class="tabs">
+    <button data-tab="daily" class="active">Daily</button>
+    <button data-tab="practice">Practice</button>
+    <button data-tab="solver">Solver</button>
+  </nav>
+
+  <main>
+
+    <!-- DAILY SCREEN -->
+    <section class="screen active" id="screen-daily">
+      <div class="target-wrap">
+        <div class="target-label">Reach</div>
+        <div class="target num" id="daily-target">–</div>
+      </div>
+      <div class="tile-grid" id="daily-tiles"></div>
+      <div class="op-row" id="daily-ops"></div>
+      <div class="action-row">
+        <button class="btn" id="daily-refresh">Refresh</button>
+        <button class="btn primary" id="daily-copy" disabled>Copy result</button>
+      </div>
+      <div class="log num" id="daily-log"></div>
+      <div class="meta-line" id="daily-meta"></div>
+    </section>
+
+    <!-- PRACTICE SCREEN -->
+    <section class="screen" id="screen-practice">
+      <div class="target-wrap">
+        <div class="target-label">Reach</div>
+        <div class="target num" id="practice-target">–</div>
+      </div>
+      <div class="tile-grid" id="practice-tiles"></div>
+      <div class="op-row" id="practice-ops"></div>
+      <div class="action-row">
+        <button class="btn" id="practice-new">New game</button>
+        <button class="btn" id="practice-cheat">Cheat</button>
+      </div>
+      <div class="log num" id="practice-log"></div>
+    </section>
+
+    <!-- SOLVER SCREEN -->
+    <section class="screen" id="screen-solver">
+      <div class="solver-grid" id="solver-inputs"></div>
+      <div class="target-input-wrap">
+        <div class="target-label">Target</div>
+        <input class="target-input num" id="solver-target" inputmode="numeric" placeholder="?">
+      </div>
+      <div class="action-row">
+        <button class="btn primary" id="solver-solve">Solve</button>
+        <button class="btn" id="solver-clear">Clear</button>
+      </div>
+      <div class="action-row">
+        <button class="btn" id="solver-history">History</button>
+        <button class="btn" id="solver-copy">Copy</button>
+      </div>
+      <div class="solution-box num" id="solver-solution"></div>
+    </section>
+
+  </main>
+
+  <footer>Long-press style puzzle — combine numbers with + − × ÷ to hit the target.</footer>
+</div>
+
+<script>
+  window.addEventListener('error', function (e) {
+    var d = document.createElement('div');
+    d.style.cssText = 'position:fixed;top:0;left:0;right:0;background:#ff3b30;color:#fff;padding:10px 12px;font-family:monospace;font-size:12px;z-index:99999;white-space:pre-wrap;line-height:1.5;';
+    d.textContent = 'JS ERROR: ' + e.message + '\n@ ' + (e.filename || '?') + ':' + e.lineno + ':' + e.colno;
+    document.body.appendChild(d);
+  });
+</script>
+<script>
+// Digits core logic: puzzle solver + puzzle generator
+// Ported from nyt_digits1.py and screen_practice.py (new_game)
+
+(function (global) {
+  function twonum1(a, b) {
+    if (b > a) { const t = a; a = b; b = t; }
+    const s = [
+      `${a} + ${b} = ${a + b}`,
+      `${b} × ${a} = ${a * b}`,
+      null,
+      null
+    ];
+    if (a > b) {
+      s[2] = `${a} − ${b} = ${a - b}`;
+    }
+    if (b !== 0 && a % b === 0) {
+      s[3] = `${a} ÷ ${b} = ${a / b}`;
+    }
+    return s;
+  }
+
+  function shuffle(arr, rng) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+    }
+    return arr;
+  }
+
+  // BFS solver: finds a sequence of two-number operations turning d into trgt.
+  function solveit(d, trgt, maxNops, rng) {
+    maxNops = maxNops === undefined ? 1000 : maxNops;
+    rng = rng || Math.random;
+    if (d.indexOf(trgt) !== -1) return [String(trgt)];
+
+    const q = [[d.slice(), []]];
+    let qi = 0;
+    while (qi < q.length) {
+      const cur = q[qi++];
+      const nums = cur[0], path = cur[1];
+      if (nums.indexOf(trgt) !== -1) return path;
+
+      for (let ii = 0; ii < nums.length; ii++) {
+        for (let jj = ii + 1; jj < nums.length; jj++) {
+          let tmp2 = twonum1(nums[ii], nums[jj]);
+          tmp2 = shuffle(tmp2.slice(), rng);
+          const tmp1 = tmp2.map(function (s) { return s === null ? null : parseInt(s.split(' ').pop(), 10); });
+          for (let iik = 0; iik < tmp1.length; iik++) {
+            const kk = tmp1[iik];
+            if (kk !== null && tmp1.slice(0, iik).indexOf(kk) === -1) {
+              if (kk === trgt) {
+                return path.concat([tmp2[iik]]);
+              } else if (nums.length > 2 && path.length <= maxNops - 2) {
+                const dtmp = nums.slice();
+                dtmp.splice(jj, 1);
+                dtmp[ii] = kk;
+                q.push([dtmp, path.concat([tmp2[iik]])]);
+              }
+            }
+          }
+        }
+      }
+    }
+    return [];
+  }
+
+  function mulberry32(seed) {
+    let a = seed;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // Generates a puzzle: 6 starting numbers (2-25) + a reachable target (51-500).
+  function generatePuzzle(numOpsDist, rng) {
+    numOpsDist = numOpsDist || [20, 40, 40];
+    rng = rng || Math.random;
+    const tmpsum = numOpsDist.reduce(function (a, b) { return a + b; }, 0);
+
+    let guard = 0;
+    while (true) {
+      guard++;
+      if (guard > 20000) throw new Error('generatePuzzle: too many attempts');
+
+      const tmprnd = rng();
+      let numOps = 4;
+      if (tmprnd < numOpsDist[0] / tmpsum) numOps = 2;
+      else if (tmprnd < (numOpsDist[0] + numOpsDist[1]) / tmpsum) numOps = 3;
+
+      let tmp = [];
+      for (let i = 2; i <= 25; i++) tmp.push(i);
+      shuffle(tmp, rng);
+      tmp = tmp.slice(0, 6);
+
+      let tmp1 = tmp.slice(0, numOps + 1);
+      let multCnt = 0;
+      let broke = false;
+
+      for (let ii = 0; ii < numOps; ii++) {
+        shuffle(tmp1, rng);
+        let a = tmp1[tmp1.length - 2];
+        let b = tmp1[tmp1.length - 1];
+        let op = Math.floor(rng() * 10) + 1;
+
+        if (ii === numOps - 1 && multCnt === 0) op = 7;
+
+        if (op === 10 && a !== b) {
+          a = Math.max(a, b) - Math.min(a, b);
+        } else if (op < 7 || a * b > 500) {
+          a = a + b;
+        } else {
+          multCnt += 1;
+          a = a * b;
+        }
+
+        if (tmp.indexOf(a) !== -1) { broke = true; break; }
+
+        tmp1[tmp1.length - 2] = a;
+        tmp1 = tmp1.slice(0, -1);
+      }
+
+      if (broke) continue;
+
+      const finalVal = tmp1[tmp1.length - 1];
+      const easySolve = numOps > 2 && solveit(tmp, finalVal, 2, rng).length > 0;
+      if (finalVal > 50 && finalVal <= 500 && Math.floor(numOps / 2) <= multCnt && !easySolve) {
+        return { numbers: tmp.slice().sort(function (a, b) { return a - b; }), target: finalVal };
+      }
+    }
+  }
+
+  global.DigitsCore = { twonum1: twonum1, solveit: solveit, generatePuzzle: generatePuzzle, mulberry32: mulberry32, shuffle: shuffle };
+})(window);
+
+</script>
+<script>
+(function () {
+  const Core = window.DigitsCore;
+  const EMOJI = { '+': '➕', '−': '➖', '×': '✖', '÷': '➗' };
+
+  // ---------- helpers ----------
+  function opSymbol(text) { return text.split(' ')[1]; }
+  function resultOf(text) { return parseInt(text.split(' ').pop(), 10); }
+
+  function copyText(str) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(str).catch(function () { fallbackCopy(str); });
+    }
+    fallbackCopy(str);
+    return Promise.resolve();
+  }
+  function fallbackCopy(str) {
+    const ta = document.createElement('textarea');
+    ta.value = str;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus(); ta.select();
+    try { document.execCommand('copy'); } catch (e) { /* ignore */ }
+    document.body.removeChild(ta);
+  }
+  function flashButton(btn, label) {
+    const original = btn.textContent;
+    btn.textContent = label;
+    setTimeout(function () { btn.textContent = original; }, 1200);
+  }
+
+  function getDayNumber() {
+    const day0 = new Date(1977, 4, 31); // May 31, 1977 (local)
+    const now = new Date();
+    const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    let days = Math.round((todayMidnight - day0) / 86400000);
+    if (now.getHours() < 22) days -= 1;
+    return days;
+  }
+  function dateForDay(days) {
+    const d = new Date(1977, 4, 31);
+    d.setDate(d.getDate() + days);
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    return `${dd}/${mm}/${d.getFullYear()}`;
+  }
+
+  // ---------- tabs ----------
+  const tabButtons = document.querySelectorAll('nav.tabs button');
+  const screens = {
+    daily: document.getElementById('screen-daily'),
+    practice: document.getElementById('screen-practice'),
+    solver: document.getElementById('screen-solver')
+  };
+  function showTab(name) {
+    tabButtons.forEach(function (b) { b.classList.toggle('active', b.dataset.tab === name); });
+    Object.keys(screens).forEach(function (k) { screens[k].classList.toggle('active', k === name); });
+  }
+  tabButtons.forEach(function (b) {
+    b.addEventListener('click', function () { showTab(b.dataset.tab); });
+  });
+
+  // =========================================================
+  //  PRACTICE / DAILY GAME ENGINE (shared)
+  // =========================================================
+  function Game(prefix, mode) {
+    this.prefix = prefix;
+    this.mode = mode; // 'practice' | 'daily'
+    this.els = {
+      target: document.getElementById(prefix + '-target'),
+      tiles: document.getElementById(prefix + '-tiles'),
+      ops: document.getElementById(prefix + '-ops'),
+      log: document.getElementById(prefix + '-log')
+    };
+    this.numbers = [];
+    this.target = 0;
+    this.selNum = null;
+    this.selOp = null;
+    this.history = [];
+    this.solved = false;
+    this.buildStaticDom();
+  }
+
+  Game.prototype.buildStaticDom = function () {
+    const self = this;
+    this.els.tiles.innerHTML = '';
+    this.tileEls = [];
+    for (let i = 0; i < 6; i++) {
+      const b = document.createElement('button');
+      b.className = 'tile num';
+      b.addEventListener('click', function () { self.onNumClick(i); });
+      this.els.tiles.appendChild(b);
+      this.tileEls.push(b);
+    }
+
+    this.els.ops.innerHTML = '';
+    const glyphs = ['↺', '+', '−', '×', '÷'];
+    this.opEls = [];
+    glyphs.forEach(function (g, idx) {
+      const b = document.createElement('button');
+      b.className = 'op-btn';
+      b.textContent = g;
+      b.addEventListener('click', function () {
+        if (idx === 0) self.onUndo(); else self.onOpClick(idx);
+      });
+      self.els.ops.appendChild(b);
+      self.opEls.push(b);
+    });
+
+    this.els.target.addEventListener('click', function () {
+      if (self.onTargetClick) self.onTargetClick();
+    });
+  };
+
+  Game.prototype.setPuzzle = function (puzzle) {
+    this.numbers = puzzle.numbers.slice();
+    this.target = puzzle.target;
+    this.selNum = null;
+    this.selOp = null;
+    this.history = [];
+    this.solved = false;
+    this.render();
+  };
+
+  Game.prototype.onNumClick = function (idx) {
+    if (this.numbers[idx] === null) return;
+    if (this.selNum === idx) {
+      this.selNum = null; this.selOp = null;
+    } else if (this.selOp === null) {
+      this.selNum = idx;
+    } else {
+      this.operate(idx);
+    }
+    this.render();
+  };
+
+  Game.prototype.onOpClick = function (idx) {
+    if (this.selOp === idx) { this.selOp = null; }
+    else if (this.selNum === null) { /* need a number first */ }
+    else { this.selOp = idx; }
+    this.render();
+  };
+
+  Game.prototype.operate = function (idx2) {
+    const idx1 = this.selNum;
+    const n1 = this.numbers[idx1], n2 = this.numbers[idx2];
+    let n3 = null, text = '';
+    if (this.selOp === 1) { n3 = n1 + n2; text = `${n1} + ${n2} = ${n3}`; }
+    else if (this.selOp === 3) { n3 = n1 * n2; text = `${n1} × ${n2} = ${n3}`; }
+    else if (this.selOp === 2) { if (n1 > n2) { n3 = n1 - n2; text = `${n1} − ${n2} = ${n3}`; } }
+    else if (this.selOp === 4) { if (n2 !== 0 && n1 % n2 === 0) { n3 = n1 / n2; text = `${n1} ÷ ${n2} = ${n3}`; } }
+
+    if (n3 === null) return; // invalid combo; keep current selection as-is
+
+    this.history.push({ snapshot: this.numbers.slice(), firstIdx: idx1, text: text });
+    this.numbers[idx1] = null;
+    this.numbers[idx2] = n3;
+    this.selNum = null;
+    this.selOp = null;
+    this.flashIdx = idx2;
+    this.checkSolved();
+  };
+
+  Game.prototype.onUndo = function () {
+    if (this.history.length === 0) return;
+    const last = this.history.pop();
+    this.numbers = last.snapshot.slice();
+    this.selNum = last.firstIdx;
+    this.selOp = null;
+    this.checkSolved();
+    this.render();
+  };
+
+  Game.prototype.checkSolved = function () {
+    this.solved = false;
+    if (this.history.length > 0) {
+      const last = this.history[this.history.length - 1];
+      if (resultOf(last.text) === this.target) this.solved = true;
+    }
+    this.render();
+    if (this.onSolvedChange) this.onSolvedChange(this.solved);
+  };
+
+  Game.prototype.render = function () {
+    const winIdx = this.solved ? this.numbers.indexOf(this.target) : -1;
+    for (let i = 0; i < 6; i++) {
+      const v = this.numbers[i];
+      const el = this.tileEls[i];
+      if (v === null) {
+        el.disabled = true; el.textContent = '';
+        el.classList.remove('on'); el.classList.remove('win');
+        continue;
+      }
+      el.disabled = false;
+      el.textContent = v;
+      el.classList.toggle('on', i === this.selNum);
+      el.classList.toggle('win', i === winIdx);
+      el.classList.toggle('flash', i === this.flashIdx);
+    }
+    this.flashIdx = null;
+    this.opEls.forEach(function (el, idx) { el.classList.toggle('on', idx === this.selOp); }, this);
+
+    this.els.target.textContent = this.target;
+    this.els.target.classList.toggle('solved', this.solved);
+
+    this.els.log.innerHTML = this.history.map(function (h) {
+      const isWin = resultOf(h.text) === this.target;
+      return isWin ? `<span class="win-line">${h.text}</span>` : h.text;
+    }, this).join('\n');
+  };
+
+  Game.prototype.originalNumbers = function () {
+    return this.history.length > 0 ? this.history[0].snapshot.slice() : this.numbers.slice();
+  };
+
+  // ---------- Practice ----------
+  const practice = new Game('practice', 'practice');
+  document.getElementById('practice-new').addEventListener('click', function () {
+    practice.setPuzzle(Core.generatePuzzle([20, 40, 40]));
+  });
+  document.getElementById('practice-cheat').addEventListener('click', function () {
+    cheatInto(practice);
+  });
+  practice.setPuzzle(Core.generatePuzzle([20, 40, 40]));
+
+  // ---------- Daily ----------
+  const daily = new Game('daily', 'daily');
+  const dailyCopyBtn = document.getElementById('daily-copy');
+  const dailyMeta = document.getElementById('daily-meta');
+  daily.onSolvedChange = function (solved) { dailyCopyBtn.disabled = !solved; };
+  daily.onTargetClick = function () {
+    if (daily.solved) cheatInto(daily);
+  };
+
+  function loadDailyPuzzle() {
+    const day = getDayNumber();
+    const rng = Core.mulberry32(day);
+    const puzzle = Core.generatePuzzle([4, 30, 66], rng);
+    daily.setPuzzle(puzzle);
+    dailyCopyBtn.disabled = true;
+    const dateStr = dateForDay(day);
+    dailyMeta.textContent = `Daily Single · ${dateStr} · next puzzle at 10 PM`;
+    daily._day = day; daily._dateStr = dateStr;
+  }
+  loadDailyPuzzle();
+
+  document.getElementById('daily-refresh').addEventListener('click', loadDailyPuzzle);
+  document.getElementById('daily-copy').addEventListener('click', function (e) {
+    if (dailyCopyBtn.disabled) return;
+    const emojis = daily.history.map(function (h) { return EMOJI[opSymbol(h.text)] || ''; }).join('');
+    const shareText = `Daily Single ${daily._dateStr}\n${daily.target}  ${emojis}`;
+    copyText(shareText);
+    flashButton(dailyCopyBtn, 'Copied!');
+  });
+
+  function cheatInto(game) {
+    const nums = game.originalNumbers();
+    showTab('solver');
+    solver.fillAndSolve(nums, game.target);
+  }
+
+  // =========================================================
+  //  SOLVER SCREEN
+  // =========================================================
+  const Solver = {
+    inputs: [],
+    targetEl: document.getElementById('solver-target'),
+    solutionEl: document.getElementById('solver-solution'),
+    solText: '',
+    history: [], // {nums0:[6], target, ops:[...]}
+    histInd: 1
+  };
+
+  (function buildSolverInputs() {
+    const grid = document.getElementById('solver-inputs');
+    for (let i = 0; i < 6; i++) {
+      const inp = document.createElement('input');
+      inp.className = 'solver-input num';
+      inp.inputMode = 'numeric';
+      inp.autocomplete = 'off';
+      inp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (i < 5) Solver.inputs[i + 1].focus(); else Solver.targetEl.focus();
+        }
+      });
+      inp.addEventListener('input', function () { inp.classList.remove('error'); });
+      grid.appendChild(inp);
+      Solver.inputs.push(inp);
+    }
+    Solver.targetEl.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); Solver.solve(); }
+    });
+    Solver.targetEl.addEventListener('input', function () { Solver.targetEl.classList.remove('error'); });
+  })();
+
+  function numOk(raw) {
+    const s = (raw || '').trim();
+    if (s === '') return -1;
+    if (!/^-?\d+$/.test(s)) return -2;
+    const n = parseInt(s, 10);
+    if (!(n > 0)) return -2;
+    return n;
+  }
+
+  Solver.currentNums = function () {
+    return this.inputs.map(function (inp) { return numOk(inp.value); });
+  };
+
+  Solver.setSolutionText = function (text) {
+    this.solText = text;
+    let html = text;
+    if (text.startsWith('Minimal solution')) {
+      html = '<span class="heading">Minimal solution</span>' + text.slice('Minimal solution'.length);
+    }
+    this.solutionEl.innerHTML = html;
+  };
+
+  Solver.solve = function () {
+    this.setSolutionText('');
+    this.inputs.forEach(function (i) { i.classList.remove('error'); });
+    this.targetEl.classList.remove('error');
+
+    const nums0 = [];
+    for (let i = 0; i < 6; i++) {
+      const v = numOk(this.inputs[i].value);
+      nums0.push(v);
+      if (v === -2) { this.inputs[i].classList.add('error'); this.inputs[i].focus(); return; }
+    }
+
+    const nums = nums0.filter(function (v) { return v > 0; });
+    if (nums.length === 0) {
+      this.setSolutionText('Missing numbers');
+      this.inputs[0].focus();
+      return;
+    }
+
+    const target = numOk(this.targetEl.value);
+    if (target < 0) { this.targetEl.classList.add('error'); this.targetEl.focus(); return; }
+
+    Core.shuffle(nums, Math.random);
+    const ops = Core.solveit(nums, target);
+
+    if (this.history.length > 25) this.history = this.history.slice(-25);
+    const key = function (h) { return [h.nums0.slice().sort().join(','), h.target, h.ops.slice().sort().join(',')].join('|'); };
+    const tmp = { nums0: nums0, target: target, ops: ops };
+    this.history = this.history.filter(function (h) { return key(h) !== key(tmp); });
+    this.history.push(tmp);
+    this.histInd = 1;
+    this.dispHistory();
+  };
+
+  Solver.dispHistory = function () {
+    if (this.history.length < 1) { this.setSolutionText('History is empty'); return; }
+    if (this.history.length < this.histInd) {
+      this.clearFields();
+      this.setSolutionText('History end');
+      return;
+    }
+    const tmp = this.history[this.history.length - this.histInd];
+    let solTxt = 'No solution';
+    if (tmp.ops.length > 0) solTxt = 'Minimal solution\n' + tmp.ops.join('\n');
+
+    for (let i = 0; i < 6; i++) {
+      this.inputs[i].value = tmp.nums0[i] > 0 ? String(tmp.nums0[i]) : '';
+    }
+    this.targetEl.value = String(tmp.target);
+    this.setSolutionText(solTxt);
+    this.histInd += 1;
+  };
+
+  Solver.clearFields = function () {
+    this.inputs.forEach(function (i) { i.value = ''; i.classList.remove('error'); });
+    this.targetEl.value = '';
+    this.targetEl.classList.remove('error');
+  };
+
+  Solver.fillAndSolve = function (nums, target) {
+    this.clearFields();
+    for (let i = 0; i < 6 && i < nums.length; i++) this.inputs[i].value = String(nums[i]);
+    this.targetEl.value = String(target);
+    this.solve();
+  };
+
+  document.getElementById('solver-solve').addEventListener('click', function () { Solver.solve(); });
+  document.getElementById('solver-clear').addEventListener('click', function () {
+    Solver.clearFields();
+    Solver.setSolutionText('');
+    Solver.histInd = 1;
+    Solver.inputs[0].focus();
+  });
+  document.getElementById('solver-history').addEventListener('click', function () { Solver.dispHistory(); });
+  document.getElementById('solver-copy').addEventListener('click', function (e) {
+    const txt = Solver.solText;
+    if (txt.indexOf('copied') !== -1) return;
+    if (txt.startsWith('Minimal solution')) {
+      const nums = Solver.currentNums().filter(function (v) { return v > 0; });
+      const shareText = 'Minimal solution for getting to ' + Solver.targetEl.value + ' from\n'
+        + nums.join(',') + ':\n' + txt.slice('Minimal solution'.length) + '\n(Via Digits Solver)';
+      copyText(shareText);
+      Solver.setSolutionText('Minimal solution' + ' (copied)' + txt.slice('Minimal solution'.length));
+      flashButton(e.currentTarget, 'Copied!');
+    } else {
+      Solver.setSolutionText('No solution to copy');
+    }
+  });
+
+  const solver = Solver;
+})();
+
+</script>
+</body>
+</html>
