@@ -16,6 +16,7 @@
     --selected:#33c17d;
     --solved:#c48af0;
     --ink:#eef1f6;
+    --ink-soft:#c9cede;
     --ink-dim:#7c8393;
     --danger:#ff6f61;
     --radius:14px;
@@ -117,11 +118,11 @@
   }
 
   /* ---- operator controls (round, tactile — distinct from display tiles) ---- */
-  .op-row{ display:flex; gap:10px; justify-content:center; }
+  .op-row{ display:flex; gap:12px; justify-content:center; }
   .op-btn{
-    width:42px; height:42px; border-radius:50%; border:1px solid var(--edge);
+    width:56px; height:56px; border-radius:50%; border:1px solid var(--edge);
     background:radial-gradient(circle at 35% 30%, #2a3040, #171a22);
-    color:var(--ink); font-size:1.05rem; cursor:pointer;
+    color:var(--ink); font-size:1.45rem; cursor:pointer;
     display:flex; align-items:center; justify-content:center;
     transition:background .15s, transform .1s, border-color .15s, color .15s;
     box-shadow:0 2px 0 rgba(0,0,0,0.3);
@@ -144,7 +145,7 @@
 
   .log{
     width:100%; max-width:360px; min-height:6.5em;
-    text-align:center; color:var(--ink-dim); font-size:1.15rem;
+    text-align:center; color:var(--ink-soft); font-size:1.4rem;
     line-height:1.85; white-space:pre-wrap;
     padding-top:16px; border-top:1px dashed var(--edge);
   }
@@ -178,8 +179,8 @@
 
   .solution-box{
     width:100%; max-width:360px; min-height:7em;
-    text-align:center; font-size:1.12rem; line-height:1.9; white-space:pre-wrap;
-    padding-top:16px; border-top:1px dashed var(--edge); color:var(--ink-dim);
+    text-align:center; font-size:1.36rem; line-height:1.9; white-space:pre-wrap;
+    padding-top:16px; border-top:1px dashed var(--edge); color:var(--ink-soft);
   }
   .solution-box .heading{ color:var(--amber); font-weight:700; }
 
